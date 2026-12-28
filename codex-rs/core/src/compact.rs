@@ -204,14 +204,28 @@ async fn run_compact_task_inner(
             return Err(error);
         }
     }
-    let result = run_compact_task_inner_impl(
-        Arc::clone(&sess),
-        step_context,
-        replacement_step_context,
-        world_state,
-        compaction_metadata,
-    )
-    .await;
+    let result = if matches!(
+        reason,
+        CompactionReason::ContextLimit | CompactionReason::UserRequested
+    ) && Box::pin(crate::fast_jev::try_compact(
+        &sess,
+        &replacement_step_context,
+        0,
+        None,
+    ))
+    .await?
+    {
+        Ok(String::new())
+    } else {
+        run_compact_task_inner_impl(
+            Arc::clone(&sess),
+            step_context,
+            replacement_step_context,
+            world_state,
+            compaction_metadata,
+        )
+        .await
+    };
     let status = compaction_status_from_result(&result);
     let codex_error = result.as_ref().err();
     if result.is_ok() {

@@ -231,20 +231,39 @@ async fn run_remote_compact_task_inner(
     } else {
         None
     };
-    // Box the combined request/install future to keep it off the turn stack.
-    let result = Box::pin(run_compaction(
-        sess,
-        step_context,
-        replacement_step_context,
-        client_session,
-        &world_state,
-        compaction_metadata,
-        &mut analytics_details,
-        started_item.as_ref(),
-        candidate.map(|candidate| *candidate),
-        fallback,
-    ))
-    .await;
+    let pending = match fallback {
+        CompactionFallback::BeforeInput(tokens) => tokens,
+        _ => 0,
+    };
+    let result = if matches!(
+        reason,
+        CompactionReason::ContextLimit | CompactionReason::UserRequested
+    ) && candidate.is_none()
+        && Box::pin(crate::fast_jev::try_compact(
+            sess,
+            replacement_step_context,
+            pending,
+            started_item.as_ref(),
+        ))
+        .await?
+    {
+        Ok(true)
+    } else {
+        // Box the combined request/install future to keep it off the turn stack.
+        Box::pin(run_compaction(
+            sess,
+            step_context,
+            replacement_step_context,
+            client_session,
+            &world_state,
+            compaction_metadata,
+            &mut analytics_details,
+            started_item.as_ref(),
+            candidate.map(|candidate| *candidate),
+            fallback,
+        ))
+        .await
+    };
     // Keep the registration through installation, not just through receiving the summary.
     let interrupted = SamplingInterrupt::enabled(turn_context)
         && SamplingInterrupt::unregister(sess, turn_context).await;
