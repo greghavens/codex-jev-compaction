@@ -12,7 +12,9 @@ When Codex reaches its automatic compaction threshold or you run `/compact`, thi
 - Codex applies those decisions to its native history, saves a checkpoint, and recalculates token usage for the next request.
 - Standard Codex compaction remains available if scoring fails, takes longer than 30 seconds, or leaves too much history to fit.
 
-The fork uses Codex’s existing triggers. It adds no separate 70% threshold and does not change your context window. The changes apply only to sessions running this build.
+The fork uses Codex’s existing triggers. It adds no separate 70% threshold and does not change your context window. Local interactive sessions, including `codex-jev resume` and `codex-jev fork`, run the embedded Fast Jev runtime automatically. A running stock daemon cannot silently take over their compaction. Explicit remote connections use the selected server's compaction behavior.
+
+Other clients that use the shared Codex daemon need a Fast Jev build installed on that daemon. For a complete packaged build, `codex-jev app-server daemon update --from-cli --yes` replaces and pins the shared server. This restarts a running server, affects all its clients, and pauses automatic production updates. Run `codex app-server daemon update` to return to production updates. The standalone Cargo binary below works locally without installing a shared daemon package.
 
 ## Build and run on Linux
 

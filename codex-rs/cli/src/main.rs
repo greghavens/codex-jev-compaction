@@ -1209,7 +1209,12 @@ async fn dispatch_cli(
         profile_v2_for_subcommand(&interactive, subcommand)?;
     }
 
-    let launch_tui = move |mut interactive: TuiCli, remote, auth_token_env, arg0_paths| async move {
+    let launch_tui = move |mut interactive: TuiCli, remote: Option<String>, auth_token_env, arg0_paths| async move {
+        // Fast Jev lives in this executable's core. Auto-connecting to a stock
+        // daemon would silently hand compaction back to upstream Codex.
+        if remote.is_none() {
+            interactive.no_daemon = true;
+        }
         interactive.configure_terminal_resume(resume_token);
         let exit_info =
             run_interactive_tui(interactive, remote, auth_token_env, arg0_paths).await?;
