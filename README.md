@@ -1,81 +1,56 @@
-<p align="center"><strong>Codex CLI</strong> is a coding agent from OpenAI that runs locally on your computer.
-<p align="center">
-  <img src="https://github.com/openai/codex/blob/main/.github/codex-cli-splash.png" alt="Codex CLI splash" width="80%" />
-</p>
-</br>
-If you want Codex in your code editor (VS Code, Cursor, Windsurf), <a href="https://developers.openai.com/codex/ide">install in your IDE.</a>
-</br>If you want the desktop app experience, run <code>codex app</code> or visit <a href="https://chatgpt.com/codex?app-landing-page=true">the Codex App page</a>.
-</br>If you are looking for the <em>cloud-based agent</em> from OpenAI, <strong>Codex Web</strong>, go to <a href="https://chatgpt.com/codex">chatgpt.com/codex</a>.</p>
+# codex-jev-compaction
 
----
+An independent fork of [OpenAI Codex CLI 0.180.0](https://github.com/openai/codex/tree/rust-v0.180.0) that integrates [Fast Jev](https://github.com/tylerbuilds/fast-jev-compaction-codex) directly into Codex’s active conversation history.
 
-## Quickstart
+When Codex reaches its automatic compaction threshold or you run `/compact`, this fork first tries to free space by pruning old tool calls and results. If that frees enough space, Codex continues with the retained messages verbatim and skips the summary request.
 
-### Installing and running Codex CLI
+**Privacy:** Fast Jev sends conversation text and tool inputs to TypeSafe for scoring. These can include code, commands, paths, and sensitive information. The scorer receives size and status notes for tool results. Full tool outputs stay in the local compaction process. Use this fork only with conversations you can share with TypeSafe.
 
-Run the following on Mac or Linux to install Codex CLI:
+## What changes
 
-```shell
-curl -fsSL https://chatgpt.com/codex/install.sh | sh
+- Fast Jev protects the first and six most recent messages in the transcript it scores. It can keep a tool call and result, shorten the result, or remove both.
+- Codex applies those decisions to its native history, saves a checkpoint, and recalculates token usage for the next request.
+- Standard Codex compaction remains available if scoring fails, takes longer than 30 seconds, or leaves too much history to fit.
+
+The fork uses Codex’s existing triggers. It adds no separate 70% threshold and does not change your context window. The changes apply only to sessions running this build.
+
+## Build and run on Linux
+
+The default branch is `fast-jev`. Installing the standard Codex npm package will give you upstream Codex. Build this fork from source with Git, Rustup, Cargo, and Node.js. See the [upstream build guide](https://github.com/openai/codex/blob/rust-v0.180.0/docs/install.md) for Codex prerequisites.
+
+The current build expects Node at `/home/linuxbrew/.linuxbrew/bin/node`. If yours is elsewhere, change the executable path in [fast_jev.rs](codex-rs/core/src/fast_jev.rs) before building. Keep the source checkout in place because the binary loads the JavaScript bridge from its build-time path.
+
+```bash
+git clone --branch fast-jev https://github.com/greghavens/codex-jev-compaction.git
+cd codex-jev-compaction/codex-rs
+cargo build --bin codex
+mkdir -p "$HOME/.local/bin"
+install -m 755 target/debug/codex "$HOME/.local/bin/codex-jev"
 ```
 
-Run the following on Windows to install Codex CLI:
+### TypeSafe credentials
 
-```shell
-powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"
+The bridge checks `TYPESAFE_API_KEY` first. On Linux, you can instead store the key in the desktop keyring using Secret Service. The following command prompts for it without putting it in shell history.
+
+```bash
+secret-tool store --label='Fast Jev' application codex-jev provider typesafe
 ```
 
-The standalone installers download from `https://releases.openai.com/codex` by default and fall back to GitHub Releases if a metadata or asset download is unavailable. To force GitHub Releases, set `CODEX_INSTALLER_USE_RELEASES_OPENAI_COM` to `false` (`0` and `no` are also accepted):
+Start a session with `~/.local/bin/codex-jev`. Use `/compact` to request compaction manually. Short conversations may have no eligible tool calls.
 
-```shell
-curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_INSTALLER_USE_RELEASES_OPENAI_COM=false sh
+## Verify history replacement
+
+From the repository root, run both integration tests. They use a local model stub and the real TypeSafe API with synthetic conversations. They require Python 3 and a valid key.
+
+```bash
+python3 fast-jev/test.py "$HOME/.local/bin/codex-jev" --auto
+python3 fast-jev/test.py "$HOME/.local/bin/codex-jev" --manual
 ```
 
-```powershell
-$env:CODEX_INSTALLER_USE_RELEASES_OPENAI_COM='false'; irm https://chatgpt.com/codex/install.ps1 | iex
-```
+The tests check the saved Fast Jev checkpoint and the next model request for preserved user messages, intact recent tool pairs, and evidence of pruning.
 
-Codex CLI can also be installed via the following package managers:
+## Source and licensing
 
-```shell
-# Install using npm
-npm install -g @openai/codex
-```
-
-```shell
-# Install using Homebrew
-brew install --cask codex
-```
-
-Then simply run `codex` to get started.
-
-<details>
-<summary>You can also go to the <a href="https://github.com/openai/codex/releases/latest">latest GitHub Release</a> and download the appropriate binary for your platform.</summary>
-
-Each GitHub Release contains many executables, but in practice, you likely want one of these:
-
-- macOS
-  - Apple Silicon/arm64: `codex-aarch64-apple-darwin.tar.gz`
-  - x86_64 (older Mac hardware): `codex-x86_64-apple-darwin.tar.gz`
-- Linux
-  - x86_64: `codex-x86_64-unknown-linux-musl.tar.gz`
-  - arm64: `codex-aarch64-unknown-linux-musl.tar.gz`
-
-Each archive contains a single entry with the platform baked into the name (e.g., `codex-x86_64-unknown-linux-musl`), so you likely want to rename it to `codex` after extracting it.
-
-</details>
-
-### Using Codex with your ChatGPT plan
-
-Run `codex` and select **Sign in with ChatGPT**. We recommend signing into your ChatGPT account to use Codex as part of your Plus, Pro, Business, Edu, or Enterprise plan. [Learn more about what's included in your ChatGPT plan](https://help.openai.com/en/articles/11369540-codex-in-chatgpt).
-
-You can also use Codex with an API key, but this requires [additional setup](https://developers.openai.com/codex/auth#sign-in-with-an-api-key).
-
-## Docs
-
-- [**Codex Documentation**](https://developers.openai.com/codex)
-- [**Contributing**](./docs/contributing.md)
-- [**Installing & building**](./docs/install.md)
-- [**Open source fund**](./docs/open-source-fund.md)
-
-This repository is licensed under the [Apache-2.0 License](LICENSE).
+- [Rust history integration](codex-rs/core/src/fast_jev.rs) and [Node.js scoring bridge](fast-jev/bridge.mjs)
+- [Upstream Codex README](https://github.com/openai/codex/blob/rust-v0.180.0/README.md) and [Apache 2.0 license](LICENSE)
+- [Vendored Fast Jev revision](https://github.com/tylerbuilds/fast-jev-compaction-codex/tree/ed43d27b4f937ea76ea35ba963eca5cb98fc8307) and [MIT license](fast-jev/LICENSE)
